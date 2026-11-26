@@ -6,7 +6,7 @@ glyphs (thick/thin strokes, serif ticks) for masthead and headlines,
 clean vector sans for body text, flat multi-element scene illustrations
 on every lead and card, a dotted world map with numbered pins, a UTC
 timeline, a numbers strip, a briefs index, a DATE CHECK box and a
-confidence legend. Rendered at 2x supersampling and box-downscaled so
+confidence legend. Rendered at 3x supersampling and box-downscaled so
 edges are anti-aliased. Python standard library only; deterministic.
 """
 import math
@@ -14,7 +14,7 @@ import os
 import struct
 import zlib
 
-S = 2            # supersampling factor
+S = 3            # supersampling factor
 W = 1024         # final width / height
 H = 1024
 CW = W * S       # canvas width in supersampled pixels
@@ -175,31 +175,31 @@ def _chunk(kind, data):
 
 
 def write_png(path):
-    """Box-downscale the 2x canvas to 1024x1024 and write a PNG.
+    """Box-downscale the Sx canvas to 1024x1024 and write a PNG.
 
-    A faint deterministic newsprint grain (+/-3 per channel, hashed from
+    A faint deterministic newsprint grain (+/-2 per channel, hashed from
     the pixel position) is added as the pixels are written: it keeps the
     flat fills from collapsing to a handful of colours and gives the page
     the tonal variety of printed paper, without changing any drawn shape.
     """
     raw = bytearray()
+    n = S * S
     for fy in range(H):
         raw.append(0)  # filter: none
         y0 = fy * S
-        y1 = y0 + 1
         for fx in range(W):
             x0 = fx * S
             acc = [0, 0, 0]
-            for yy in (y0, y1):
+            for yy in range(y0, y0 + S):
                 base = (yy * CW + x0) * 3
-                for xx in (0, 3):
+                for xx in range(0, S * 3, 3):
                     acc[0] += buf[base + xx]
                     acc[1] += buf[base + xx + 1]
                     acc[2] += buf[base + xx + 2]
             g = ((fx * 73856093) ^ (fy * 19349663)) & 0xFF
-            raw.append(min(255, max(0, (acc[0] + 2) // 4 + (g % 7) - 3)))
-            raw.append(min(255, max(0, (acc[1] + 2) // 4 + ((g >> 3) % 7) - 3)))
-            raw.append(min(255, max(0, (acc[2] + 2) // 4 + ((g >> 6) % 7) - 3)))
+            raw.append(min(255, max(0, (acc[0] + n // 2) // n + (g % 5) - 2)))
+            raw.append(min(255, max(0, (acc[1] + n // 2) // n + ((g >> 3) % 5) - 2)))
+            raw.append(min(255, max(0, (acc[2] + n // 2) // n + ((g >> 6) % 5) - 2)))
     png = b"\x89PNG\r\n\x1a\n"
     png += _chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
     png += _chunk(b"IDAT", zlib.compress(bytes(raw), 9))
@@ -399,13 +399,16 @@ def text(x, y, s, size, c, serif=False, italic=False, align="l", spacing=0.0):
     elif align == "r":
         x = x - total
     if serif:
-        w_thick = size * 0.17
-        w_thin = size * 0.07
-        w_dot = size * 0.10
+        # Thin strokes were 0.07: at kicker size they blurred to pale grey
+        # after downscaling (W, e, s, o, v, y and all digits are thin-only
+        # and came out faint and wobbly). 0.11 keeps a solid core.
+        w_thick = size * 0.15
+        w_thin = size * 0.11
+        w_dot = size * 0.12
     else:
-        w_thick = size * 0.10
-        w_thin = size * 0.10
-        w_dot = size * 0.09
+        w_thick = size * 0.11
+        w_thin = size * 0.11
+        w_dot = size * 0.11
     cur = x
     for ch in s:
         if ch == " ":
@@ -967,8 +970,11 @@ def draw_top_band():
 
 def draw_masthead():
     day = "Wednesday 25 November 2026"
-    size = fit_size(day, 50, CWID)
-    text(W / 2, 76, day, size, INK, serif=True, align="c")
+    size = fit_size(day, 52, CWID)
+    # Tighten the tracking a touch: the wide advance leaves the letters
+    # so far apart the words stop grouping (25 Nov image).
+    text(W / 2, 76, day, size, INK, serif=True, align="c",
+         spacing=-0.05 * size)
     kicker = ("Dow erases a 1,100-point plunge \u00b7 Two tankers hit mines "
               "in Hormuz \u00b7 First foreign astronaut boards Tiangong")
     ks = fit_size(kicker, 19, CWID, italic=True)
