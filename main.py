@@ -329,6 +329,11 @@ FONT = {ch: _parse_glyph(spec) for ch, spec in GLYPHS.items()}
 
 
 def _advance(ch):
+    # Advance = drawn span + padding. Padding must cover the serif stroke
+    # half-width (~0.85u) and serif-tick overhang (~1.25u) on BOTH sides and
+    # still leave a clear gap of ~15% of the font size, or adjacent letters
+    # touch (the 25 Nov image: headline letters collided, 'Netanyahu case'
+    # was garbled). Old padding (1.8-2.2u) left <1px of clearance.
     if ch == " ":
         return SPACE_ADV
     strokes = FONT.get(ch)
@@ -337,24 +342,37 @@ def _advance(ch):
     xs = [p[0] for _, pts in strokes for p in pts]
     span = max(xs) - min(xs)
     if ch in NARROW:
-        return max(span * 0.55 + 1.4, 3.8)
+        return max(span * 0.55 + 3.4, 5.2)
     if ch in WIDE:
-        return span * 0.72 + 2.2
+        return span * 0.72 + 4.2
     if ch.islower():
-        return span * 0.55 + 1.8
-    return span * 0.72 + 2.0
+        return span * 0.55 + 3.8
+    return span * 0.72 + 4.0
 
 
 ADV = {ch: _advance(ch) for ch in FONT}
 ADV[" "] = SPACE_ADV
 
 
-def text_width(s, size, spacing=0.0):
+def _adv_units(ch, italic=False):
+    """Advance in glyph units, including the italic slant allowance.
+
+    Italic leans right by up to 1.8u at the top of the glyph, so an italic
+    letter needs that much extra advance or its top pokes into the next
+    letter (the 25 Nov kicker did exactly this).
+    """
+    a = ADV.get(ch, 10.0)
+    if italic and ch != " ":
+        a += 1.8
+    return a
+
+
+def text_width(s, size, spacing=0.0, italic=False):
     """Width in final pixels of string s at cap-height `size`."""
     unit = size / 10.0
     tot = 0.0
     for ch in s:
-        tot += ADV.get(ch, 10.0) * unit + spacing
+        tot += _adv_units(ch, italic) * unit + spacing
     return tot - spacing if s else 0.0
 
 
@@ -375,7 +393,7 @@ def text(x, y, s, size, c, serif=False, italic=False, align="l", spacing=0.0):
     """Draw string s with baseline at (x, y); size = cap height in px."""
     unit = size / 10.0
     slant = 0.18 if italic else 0.0
-    total = text_width(s, size, spacing)
+    total = text_width(s, size, spacing, italic=italic)
     if align == "c":
         x = x - total / 2.0
     elif align == "r":
@@ -395,7 +413,7 @@ def text(x, y, s, size, c, serif=False, italic=False, align="l", spacing=0.0):
             continue
         strokes = FONT.get(ch)
         if strokes is None:
-            cur += 10.0 * unit + spacing
+            cur += _adv_units(ch, italic) * unit + spacing
             continue
         xsq = 0.55 if ch.islower() else 0.72
         for kind, pts in strokes:
@@ -414,23 +432,23 @@ def text(x, y, s, size, c, serif=False, italic=False, align="l", spacing=0.0):
                 ally = [p[1] for p in pts]
                 if max(allx) - min(allx) < 0.01 and max(ally) - min(ally) >= 5:
                     vx = pts[0][0] * xsq
-                    tick = size * 0.22
+                    tick = size * 0.18
                     for gy in (min(ally), max(ally)):
                         sx = cur + vx * unit + slant * (10.0 - gy) * unit
                         sy = y - (10.0 - gy) * unit
                         line(sx - tick / 2, sy, sx + tick / 2, sy, w_thin, c)
-        cur += ADV.get(ch, 10.0) * unit + spacing
+        cur += _adv_units(ch, italic) * unit + spacing
     return total
 
 
-def wrap(s, size, maxw, spacing=0.0):
+def wrap(s, size, maxw, spacing=0.0, italic=False):
     """Greedy word wrap; returns a list of lines fitting maxw."""
     words = s.split(" ")
     lines = []
     cur = ""
     for wd in words:
         trial = wd if not cur else cur + " " + wd
-        if text_width(trial, size, spacing) <= maxw or not cur:
+        if text_width(trial, size, spacing, italic) <= maxw or not cur:
             cur = trial
         else:
             lines.append(cur)
@@ -440,9 +458,9 @@ def wrap(s, size, maxw, spacing=0.0):
     return lines
 
 
-def fit_size(s, size, maxw, spacing=0.0):
+def fit_size(s, size, maxw, spacing=0.0, italic=False):
     """Largest size <= `size` that fits maxw."""
-    while size > 6 and text_width(s, size, spacing) > maxw:
+    while size > 6 and text_width(s, size, spacing, italic) > maxw:
         size -= 0.5
     return size
 
@@ -463,18 +481,18 @@ def text_block(x, y, lines, size, c, serif=False, italic=False,
 # (num, headline, deck, place, region, field, tag, source, art)
 LEADS = [
     (1, "Dow erases a 1,100-point plunge",
-     "Falls 1,105 points intraday, then rallies to close +164 at 50,182.95. "
-     "Hot core PCE and a new tariff plan sparked the rout.",
+     "Falls 1,105 intraday, rallies to close +164 at 50,182.95. "
+     "Hot PCE and tariffs sparked the rout.",
      "NEW YORK \u00b7 MARKETS", "North America", "Markets",
      "CONFIRMED", "AP \u00b7 Reuters", "dow"),
     (2, "Two tankers hit mines in Hormuz",
      "IRGC says two tankers struck mines and caught fire, unverified. "
-     "Houthis claim a hit on the Ras Tanura refinery.",
+     "Houthis claim a hit on Ras Tanura.",
      "STRAIT OF HORMUZ \u00b7 CONFLICT", "Middle East", "Conflict",
      "CLAIM", "Reuters \u00b7 IRNA", "hormuz"),
     (3, "First foreign astronaut boards Tiangong",
-     "Launches 00:18 UTC, docks 03:56 UTC. Pakistani specialist Muhammad "
-     "Zeeshan Ali is the first foreigner aboard Tiangong.",
+     "Launches 00:18, docks 03:56 UTC. Pakistani Muhammad Zeeshan Ali "
+     "is the first foreigner aboard Tiangong.",
      "JIUQUAN \u00b7 SCIENCE", "East Asia", "Science",
      "CONFIRMED", "Xinhua \u00b7 NASA Spaceflight", "shenzhou"),
 ]
@@ -953,7 +971,7 @@ def draw_masthead():
     text(W / 2, 76, day, size, INK, serif=True, align="c")
     kicker = ("Dow erases a 1,100-point plunge \u00b7 Two tankers hit mines "
               "in Hormuz \u00b7 First foreign astronaut boards Tiangong")
-    ks = fit_size(kicker, 19, CWID)
+    ks = fit_size(kicker, 19, CWID, italic=True)
     text(W / 2, 100, kicker, ks, RED, serif=True, italic=True, align="c")
     rect(M, 108, W - M, 109.5, RULE)
 
@@ -963,23 +981,29 @@ def draw_numbers(y0, h):
     cell = CWID / 6.0
     for i, (num, label) in enumerate(NUMBERS):
         cx = M + i * cell
-        text(cx + cell / 2, y0 + 25, num, 20, GOLD_LT, serif=True, align="c")
+        # Figure sized to its cell: with the wider advance "50,182.95" at
+        # size 20 is wider than one cell. Label sits lower: the comma in
+        # "1,100" / "50,182.95" descends 2u below the baseline and used to
+        # touch the label (25 Nov image).
+        ns = fit_size(num, 20, cell - 10)
+        text(cx + cell / 2, y0 + 23, num, ns, GOLD_LT, serif=True, align="c")
         lw = text_width(label, 9)
         ls = 9 if lw <= cell - 12 else 8
-        text(cx + cell / 2, y0 + 40, label, ls, WHITE, align="c")
+        text(cx + cell / 2, y0 + 42, label, ls, WHITE, align="c")
         if i:
             rect(cx, y0 + 8, cx + 1, y0 + h - 8, NAVY2)
 
 
 def draw_timeline(y0, h):
     rect(M, y0, W - M, y0 + h, NAVY2)
-    text(M + 8, y0 + 20, "THE DAY IN UTC", 11, GOLD_LT)
-    x0 = M + 136
+    text(M + 8, y0 + 19, "THE DAY IN UTC", 11, GOLD_LT)
+    x0 = M + 176
     cell = (W - M - x0) / 7.0
     for i, (tm, label) in enumerate(TIMELINE):
         cx = x0 + i * cell
-        text(cx + 4, y0 + 13, tm, 11, GOLD_LT)
-        text(cx + 4, y0 + 25, label, 8.5, WHITE)
+        text(cx + 6, y0 + 12, tm, 11, GOLD_LT)
+        ls = fit_size(label, 8.5, cell - 12)
+        text(cx + 6, y0 + 27, label, ls, WHITE)
         if i:
             rect(cx, y0 + 6, cx + 1, y0 + h - 6, NAVY)
 
@@ -1014,10 +1038,14 @@ def draw_lead(story, x, y, w):
     ARTS[art](x, y, w, ah)
     set_clip(None)
     num_badge(x + 2, y + 2, num)
-    tag_pill(x + w, y + 2, tag)
+    tag_pill(x + w - 4, y + 2, tag)
     text(x, y + ah + 14, place, 10.5, RED)
-    hl = wrap(headline, 22, w)
-    yy = text_block(x, y + ah + 40, hl, 22, INK, serif=True, leading=25)
+    hs = 22
+    hl = wrap(headline, hs, w)
+    while len(hl) > 2 and hs > 15:
+        hs -= 1
+        hl = wrap(headline, hs, w)
+    yy = text_block(x, y + ah + 40, hl, hs, INK, serif=True, leading=hs * 1.15)
     dl = wrap(deck, 11.5, w)
     yy = text_block(x, yy + 2, dl, 11.5, SOFT, leading=14)
     text(x, yy + 13, source, 10, SOFT)
@@ -1031,13 +1059,17 @@ def draw_card(story, x, y, w):
     ARTS[art](x, y, w, ah)
     set_clip(None)
     num_badge(x + 1, y + 1, num)
-    tag_pill(x + w, y + 1, tag)
+    tag_pill(x + w - 4, y + 1, tag)
     text(x, y + ah + 11, place, 8, RED)
-    hl = wrap(headline, 13.5, w)
-    text_block(x, y + ah + 25, hl, 13.5, INK, serif=True, leading=16)
+    hs = 13.5
+    hl = wrap(headline, hs, w)
+    while len(hl) > 2 and hs > 10:
+        hs -= 0.5
+        hl = wrap(headline, hs, w)
+    yy = text_block(x, y + ah + 25, hl, hs, INK, serif=True, leading=hs * 1.18)
     dl = wrap(deck, 9, w)
-    text_block(x, y + ah + 56, dl, 9, SOFT, leading=11)
-    text(x, y + ah + 77, source, 8.5, SOFT)
+    yy = text_block(x, yy + 2, dl, 9, SOFT, leading=11)
+    text(x, yy + 11, source, 8.5, SOFT)
 
 
 def draw_map(x, y, w, h):
@@ -1049,13 +1081,13 @@ def draw_map(x, y, w, h):
             if ch == "#":
                 dx = x + (c + 0.5) * w / cols
                 dy = y + (r + 0.5) * h / rows
-                disc(dx, dy, 1.7, (104, 120, 138))
+                disc(dx, dy, 2.3, (70, 90, 110))
     for (num, lon, lat, nx, ny) in PINS:
         px = x + (lon + 180.0) / 360.0 * w + nx
         py = y + (90.0 - lat) / 150.0 * h + ny
-        disc(px, py, 6.5, RED)
-        ring(px, py, 6.5, WHITE)
-        text(px, py + 3, str(num), 8.5, WHITE, align="c")
+        disc(px, py, 8, RED)
+        ring(px, py, 8, WHITE)
+        text(px, py + 3.5, str(num), 9.5, WHITE, align="c")
 
 
 def draw_briefs(x, y, w):
@@ -1069,7 +1101,9 @@ def draw_briefs(x, y, w):
         bx = x + col * (colw + 10)
         by = y + 20 + row * 13.5
         text(bx, by, str(num), 10, RED)
-        text(bx + 20, by, "%s (%s)" % (line, source), 10, INK)
+        s = "%s (%s)" % (line, source)
+        bs = fit_size(s, 10, colw - 20)
+        text(bx + 20, by, s, bs, INK)
 
 
 def draw_bottom(y0):
@@ -1081,15 +1115,15 @@ def draw_bottom(y0):
     # DATE CHECK box
     by = y0 + 8
     items = "  \u00b7  ".join(DATE_CHECK)
-    lines = wrap(items, 9.5, CWID - 118)
-    bh = 24 + len(lines) * 12
+    lines = wrap(items, 9, CWID - 150)
+    bh = 20 + len(lines) * 11.5
     rect(M, by, W - M, by + bh, PAPER2)
     rect(M, by, W - M, by + 1.5, RED)
     rect(M, by + bh - 1.5, W - M, by + bh, RED)
     rect(M, by, M + 1.5, by + bh, RED)
     rect(W - M - 1.5, by, W - M, by + bh, RED)
-    text(M + 8, by + 16, "DATE CHECK", 12, RED)
-    text_block(M + 110, by + 16, lines, 9.5, INK, leading=12)
+    text(M + 8, by + 15, "DATE CHECK", 11, RED)
+    text_block(M + 150, by + 15, lines, 9, INK, leading=11.5)
     # footer
     fy = by + bh + 14
     text(M, fy, "Every story here happened, or was first reported, on "
@@ -1105,7 +1139,7 @@ def main():
     draw_top_band()
     draw_masthead()
     draw_numbers(114, 48)
-    draw_timeline(166, 30)
+    draw_timeline(166, 32)
     draw_chips(202)
     # leads
     colw = (CWID - 20) / 3.0
@@ -1113,15 +1147,15 @@ def main():
     for i, st in enumerate(LEADS):
         x = M + i * (colw + 10)
         yend = max(yend, draw_lead(st, x, 228, colw))
-    # cards: 5 columns x 2 rows, 124 tall each
+    # cards: 5 columns x 2 rows, 124 pitch
     cardw = (CWID - 4 * 8) / 5.0
     for i, st in enumerate(CARDS):
         row = i // 5
         col = i % 5
         x = M + col * (cardw + 8)
-        y = yend + 12 + row * 132
+        y = yend + 12 + row * 124
         draw_card(st, x, y, cardw)
-    map_y = yend + 12 + 2 * 132 + 8
+    map_y = yend + 12 + 2 * 124 + 8
     text(M, map_y, "WHERE IT HAPPENED", 14, INK, serif=True)
     text(M, map_y + 14, "pins carry story numbers 1\u201313", 9, SOFT)
     draw_map(M, map_y + 18, 308, 150)
