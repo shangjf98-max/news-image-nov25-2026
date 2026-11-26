@@ -992,10 +992,10 @@ def draw_numbers(y0, h):
         # "1,100" / "50,182.95" descends 2u below the baseline and used to
         # touch the label (25 Nov image).
         ns = fit_size(num, 20, cell - 10)
-        text(cx + cell / 2, y0 + 23, num, ns, GOLD_LT, serif=True, align="c")
+        text(cx + cell / 2, y0 + 21, num, ns, GOLD_LT, serif=True, align="c")
         lw = text_width(label, 9)
         ls = 9 if lw <= cell - 12 else 8
-        text(cx + cell / 2, y0 + 42, label, ls, WHITE, align="c")
+        text(cx + cell / 2, y0 + 38, label, ls, WHITE, align="c")
         if i:
             rect(cx, y0 + 8, cx + 1, y0 + h - 8, NAVY2)
 
@@ -1039,7 +1039,7 @@ def draw_chips(y0):
 
 def draw_lead(story, x, y, w):
     num, headline, deck, place, region, field, tag, source, art = story
-    ah = 84
+    ah = 76
     set_clip((x, y, x + w, y + ah))
     ARTS[art](x, y, w, ah)
     set_clip(None)
@@ -1060,7 +1060,7 @@ def draw_lead(story, x, y, w):
 
 def draw_card(story, x, y, w):
     num, headline, deck, place, region, field, tag, source, art = story
-    ah = 42
+    ah = 38
     set_clip((x, y, x + w, y + ah))
     ARTS[art](x, y, w, ah)
     set_clip(None)
@@ -1074,8 +1074,9 @@ def draw_card(story, x, y, w):
         hl = wrap(headline, hs, w)
     yy = text_block(x, y + ah + 25, hl, hs, INK, serif=True, leading=hs * 1.18)
     dl = wrap(deck, 9, w)
-    yy = text_block(x, yy + 2, dl, 9, SOFT, leading=11)
-    text(x, yy + 11, source, 8.5, SOFT)
+    yy = text_block(x, yy + 2, dl, 9, SOFT, leading=10.5)
+    text(x, yy + 10, source, 8.5, SOFT)
+    return yy + 15
 
 
 def draw_map(x, y, w, h):
@@ -1105,7 +1106,7 @@ def draw_briefs(x, y, w):
         col = 0 if idx < 12 else 1
         row = idx if idx < 12 else idx - 12
         bx = x + col * (colw + 10)
-        by = y + 20 + row * 13.5
+        by = y + 16 + row * 12
         text(bx, by, str(num), 10, RED)
         s = "%s (%s)" % (line, source)
         bs = fit_size(s, 10, colw - 20)
@@ -1119,7 +1120,7 @@ def draw_bottom(y0):
             "\u00b7  REPORTED = one outlet  \u00b7  CLAIM = one side, unverified")
     text(M + text_width("HOW SURE:", 11), y0, rest, 11, INK)
     # DATE CHECK box
-    by = y0 + 8
+    by = y0 + 6
     items = "  \u00b7  ".join(DATE_CHECK)
     lines = wrap(items, 9, CWID - 150)
     bh = 20 + len(lines) * 11.5
@@ -1131,11 +1132,11 @@ def draw_bottom(y0):
     text(M + 8, by + 15, "DATE CHECK", 11, RED)
     text_block(M + 150, by + 15, lines, 9, INK, leading=11.5)
     # footer
-    fy = by + bh + 14
+    fy = by + bh + 12
     text(M, fy, "Every story here happened, or was first reported, on "
          "Wednesday 25 November 2026 (UTC); claims are attributed.",
          10, INK)
-    text(M, fy + 13, "Sources: Reuters, AP, CNN, WSJ, Xinhua, FIDE, "
+    text(M, fy + 12, "Sources: Reuters, AP, CNN, WSJ, Xinhua, FIDE, "
          "ChessBase, UN, NWS and others. Pictures drawn in code, not photos.",
          10, SOFT)
 
@@ -1144,29 +1145,34 @@ def main():
     _fill(PAPER)
     draw_top_band()
     draw_masthead()
-    draw_numbers(114, 48)
-    draw_timeline(166, 32)
-    draw_chips(202)
+    draw_numbers(112, 42)
+    draw_timeline(160, 30)
+    draw_chips(194)
     # leads
     colw = (CWID - 20) / 3.0
     yend = 0
     for i, st in enumerate(LEADS):
         x = M + i * (colw + 10)
-        yend = max(yend, draw_lead(st, x, 228, colw))
-    # cards: 5 columns x 2 rows, 124 pitch
+        yend = max(yend, draw_lead(st, x, 220, colw))
+    # cards: 5 columns x 2 rows; each row starts below the actual
+    # bottom of the row above (decks wrap to 2-3 lines, so a fixed
+    # pitch overpaints row-0 sources with row-1 art and row-1 decks
+    # with the headers below -- fixed 2026-11-26 evening recheck)
     cardw = (CWID - 4 * 8) / 5.0
-    for i, st in enumerate(CARDS):
-        row = i // 5
-        col = i % 5
+    bottom0 = 0
+    for col, st in enumerate(CARDS[:5]):
         x = M + col * (cardw + 8)
-        y = yend + 12 + row * 124
-        draw_card(st, x, y, cardw)
-    map_y = yend + 12 + 2 * 124 + 8
+        bottom0 = max(bottom0, draw_card(st, x, yend + 12, cardw))
+    bottom1 = 0
+    for col, st in enumerate(CARDS[5:]):
+        x = M + col * (cardw + 8)
+        bottom1 = max(bottom1, draw_card(st, x, bottom0 + 8, cardw))
+    map_y = bottom1 + 12
     text(M, map_y, "WHERE IT HAPPENED", 14, INK, serif=True)
     text(M, map_y + 14, "pins carry story numbers 1\u201313", 9, SOFT)
-    draw_map(M, map_y + 18, 308, 150)
+    draw_map(M, map_y + 18, 308, 124)
     draw_briefs(334, map_y, W - M - 334)
-    draw_bottom(map_y + 178)
+    draw_bottom(map_y + 154)
     outdir = os.environ.get("MAKEFUN_OUTPUT_DIR", "out")
     os.makedirs(outdir, exist_ok=True)
     path = os.path.join(outdir, "entry.png")
